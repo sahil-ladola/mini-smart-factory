@@ -88,3 +88,156 @@ Date: 2026-11-23 · Part: P1
 - ➖ Single broker, no clustering: a single point of failure (acceptable for a demo).
 - ➖ paho-mqtt 2.x changed its API from 1.x (e.g. `CallbackAPIVersion.VERSION2` is required),
   so many online tutorials are outdated.
+
+  ---
+
+## D4 – Machine set-up: one product type per machine, rows sorted by tool wear
+Date: 2026-12-01 · Part: P1
+
+**Context:** AI4I 2020 has 10,000 independent rows with product types L/M/H, not a time series.
+The simulator needs three machines whose data changes over time in a believable way.
+
+**Decision:**
+- M1 makes product type L (6,000 rows), M2 type M (2,997), M3 type H (1,003).
+- Each machine's rows are sorted by tool wear, so wear rises step by step like a real tool.
+- At the end of its rows a machine starts again from the first row (a new tool).
+
+**Alternatives considered:**
+- **Split all rows into 3 equal random chunks** – every machine would behave the same; no link to the data.
+- **Random rows per machine** – tool wear would jump randomly from tick to tick.
+
+**Consequences:**
+- ➕ Machines differ for a data-backed reason: L fails most in AI4I (≈ 3.9% vs 2.8% M, 2.1% H), so M1 gets the lowest availability.
+- ➕ Wear-related failures (TWF, OSF) cluster at the end of each tool's life, as in reality.
+- ➖ Only tool wear is realistic over time; the other sensors (temperatures, speed, torque) are still in a fairly random order.
+- ➖ Different row counts mean different tool-cycle lengths: M3 gets a "new tool" about 6× more often than M1.
+
+---
+
+## D5 – Machine states and message format
+Date: 2026-12-01 · Part: P1
+
+**Context:** The subscriber and the OEE calculation need to know what each machine is doing at every moment,
+including during repairs.
+
+**Decision:**
+- One tick = one simulated minute = one machine cycle. Every tick, each machine publishes one JSON message.
+- States: `running` → `failure` (exactly 1 tick) → `stopped` (for the repair time) → `running`.
+- Every message has the same fields (fixed schema): ts, machine, product_type, state, five sensor values,
+  failure_cause, part_produced, part_good.
+- `failure` message: real sensor values from the AI4I row, the cause, parts `false`.
+- `stopped` message: sensors `null` (no real reading during a repair), cause kept, parts `false`.
+
+**Alternatives considered:**
+- **Publish nothing while stopped** – the subscriber could not tell "machine stopped" from "simulator crashed" or "network down".
+- **Repeat the last sensor values while stopped** – would invent readings that never happened.
+- **Leave out fields that have no value** – the subscriber would need special cases and could crash with `KeyError`.
+
+**Consequences:**
+- ➕ A message every tick works as a heartbeat: silence means something is wrong.
+- ➕ Keeping the cause on stopped messages allows a Pareto of downtime **minutes** per cause, not just failure counts.
+- ➖ The subscriber and the database must accept `null` sensor values.
+- Note: downtime per failure = 1 failure tick + the stopped ticks; Availability must count both.
+
+---
+
+## D6 – Failure rules: when a row is a failure, and which cause it gets
+Date: 2026-12-01 · Part: P1
+
+**Context:** In AI4I, 24 rows have two or more failure types set, some RNF rows have `Machine failure = 0`,
+and the Pareto chart needs exactly one cause per failure.
+
+**Decision:**
+- A row is a failure only if `Machine failure = 1`. RNF rows with `Machine failure = 0` are treated as normal rows.
+- If several types are set, the cause is the first in the fixed priority list TWF → HDF → PWF → OSF → RNF.
+- If `Machine failure = 1` but no type is set, the cause is `"UNKNOWN"`.
+
+**Alternatives considered:**
+- **Count every flagged type** – one breakdown would be counted twice in the Pareto chart.
+- **Treat RNF rows with `Machine failure = 0` as failures** – contradicts the dataset's main label.
+
+**Consequences:**
+- ➕ Every failure has exactly one cause; Pareto counts add up to the number of failures.
+- ➖ The priority order is a choice, not a fact from the data. It slightly favours TWF over the other types in rows with multiple causes (24 rows).
+
+---
+
+## D7 – Simulation assumptions for repair times and parts
+Date: 2026-12-01 · Part: P1
+
+**Context:** AI4I has no downtime durations, part counts or scrap, but OEE needs all three.
+
+**Decision (all values are assumptions, kept as constants at the top of `simulator.py`):**
+- Repair time per cause, random within a range (simulated minutes):
+  TWF 10–20, HDF 20–40, PWF 30–60, OSF 15–30, RNF 5–15, UNKNOWN 10–20.
+- While running, a part is produced in 95% of ticks (small stops and slow cycles → Performance).
+- A produced part is scrap with 1% probability, or 5% when tool wear is above 200 minutes (→ Quality).
+- A part can only be good if a part was produced.
+
+**Alternatives considered:**
+- **One repair time for all causes** – simpler, but unrealistic: a power failure takes longer than a random stop.
+- **Fixed scrap rate** – ignores the link between tool wear and part quality.
+
+**Consequences:**
+- ➕ OEE inputs exist and follow understandable rules; the 200-minute wear limit matches the TWF range in AI4I.
+- ➖ Performance and Quality reflect these rules, not real factory data. Stated in the README under "What is simulated".
+
+---
+
+## D8 – Fixed random seed
+Date: 2026-12-01 · Part: P1
+
+**Context:** The simulator uses random numbers for parts, scrap, repair times and failure thinning.
+
+**Decision:** `RANDOM_SEED = 18`, set once at start-up.
+
+**Alternatives considered:**
+- **No seed** – different results on every run.
+
+**Consequences:**
+- ➕ Every run gives exactly the same output: tests can check exact values, bugs can be reproduced,
+  and rule changes can be compared fairly (only the changed rule differs).
+- ➖ Changing the seed changes all numbers, so it must stay fixed once tests and screenshots exist.
+- Note: the value 18 has no special meaning; any fixed number works.
+
+---
+
+## D9 – Failure thinning
+Date: 2026-12-16 · Part: P1
+
+**Context:** AI4I contains a failure in about 1 of every 30 rows, on purpose, so ML models have enough failures
+to learn from. With one row per simulated minute, machines broke every ~30 minutes and needed ~35 minutes of repair.
+A first test run (1,500 ticks) gave only 50–65% availability, which is unrealistic.
+
+**Decision:** Only 10% of AI4I failure rows become real failures (`FAILURE_SAMPLE_RATE = 0.1`).
+The other failure rows are skipped and the machine takes the next row.
+
+**Alternatives considered:**
+- **Shorter repair times** – unrealistic (e.g. 2-minute repairs for power failures).
+- **Use each row for several ticks** – in one simulated week a machine would only reach low tool wear
+  and never have a tool wear failure.
+- **Treat unselected failure rows as running** – their failure-like sensor values (e.g. extreme torque)
+  would contradict the `running` state.
+
+**Consequences:**
+- ➕ Realistic availability: test run (seed 18, 1,500 ticks) gave M1 ≈ 85%, M2 ≈ 92%, M3 ≈ 95%.
+- ➕ Every failure row has the same chance, so the mix of causes (Pareto shape) stays as in the data.
+- ➕ Failures still happen only on real failure rows, with real sensor values.
+- ➖ Machines fail about 10× less often than the raw dataset suggests. Stated in the README.
+
+---
+
+## D10 – Docker restart policy for the broker
+Date: 2026-12-16 · Part: P1
+
+**Context:** After a laptop restart the Mosquitto container was stopped; containers do not restart by default.
+
+**Decision:** `restart: unless-stopped` for the mosquitto service in `docker-compose.yml`.
+
+**Alternatives considered:**
+- **No policy** – the broker has to be started by hand after every reboot.
+- **`restart: always`** – also restarts a container that was stopped on purpose.
+
+**Consequences:**
+- ➕ The broker is available whenever Docker is running.
+- ➖ Still requires Docker Desktop itself to be running (optional setting: start Docker Desktop at sign-in).
