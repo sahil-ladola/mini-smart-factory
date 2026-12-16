@@ -11,7 +11,6 @@ def on_connect(client, userdata, flags, reason_code, properties):
     if reason_code.is_failure:
         print(f"Failed to connect: {reason_code}. Retrying...")
     else:
-        print("Connected")
         client.subscribe(TOPIC)
 
 def on_message(client, userdata, message):
