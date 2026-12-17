@@ -26,7 +26,7 @@ WORN_TOOL_MIN = 200 # minimum tool wear before a part is considered worn
 
 START_TIME = datetime(2026, 11, 30, 6, 0) # start time of the simulation
 TICK = timedelta(minutes=1) # duration of each tick
-NUM_TICKS = 1500 # number of ticks in the simulation
+NUM_TICKS = 10080 # number of ticks in the simulation
 RANDOM_SEED = 18 # random seed for reproducibility
 
 SENSOR_COLUMNS = {
@@ -74,12 +74,15 @@ class Machine:
             self.cause = None
 
         row = self.next_row() # get the next row for this tick
+
         while row["Machine failure"] == 1 and random.random() >= FAILURE_SAMPLE_RATE:
             row = self.next_row() # skip this row if the failure is not sampled
 
         if row["Machine failure"] == 1:
             self.state = "failure"
             self.cause = get_failure_cause(row) # get the failure cause for this row
+            if self.cause == "TWF":
+                self.index = 0  # Reset the index to the beginning of the rows
             low, high = REPAIR_MINUTES[self.cause] # get the repair time range for this cause
             self.stopped_until = sim_time + timedelta(minutes=random.randint(low, high)) # set the time until which the machine is stopped
             return self.build_message(sim_time, row) 

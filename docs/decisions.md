@@ -241,3 +241,16 @@ Date: 2026-12-16 · Part: P1
 **Consequences:**
 - ➕ The broker is available whenever Docker is running.
 - ➖ Still requires Docker Desktop itself to be running (optional setting: start Docker Desktop at sign-in).
+
+---
+
+## D11 — Reset tool wear index to 0 after Tool Wear Failure (TWF)
+
+- **Decision:** In `Machine.next_message()`, set `self.index = 0` when `self.cause == "TWF"`, right after `self.cause` is assigned and before `build_message(sim_time, row)` is returned. All other failure causes (`HDF`, `PWF`, `OSF`, `RNF`, `UNKNOWN`) leave `self.index` unchanged.
+- **Why:** Machine rows are sorted ascending by `Tool wear [min]`, so index `0` represents a new cutting tool. Without a reset, a machine finishing a TWF repair would resume at an even higher wear value (above 200 min), staying stuck in the 5% scrap band and high-failure zone. Because `build_message()` reads from the already-fetched `row`, the failure tick still reports the high wear value while the first `running` tick after `stopped` starts fresh at `0`.
+- **Alternatives considered:**
+  - *No reset (only wrap at end of array):* Unrealistic after a tool-wear failure; the machine would restart with a worn tool right after maintenance.
+  - *Reset on both `TWF` and `OSF`:* Also physically defensible because `OSF` in AI4I 2020 depends on `tool_wear * torque`. Kept `TWF`-only as a simpler rule (only explicit tool-wear failure swaps the tool).
+- **Limitations (simulated):**
+  - Because AI4I 2020 is static snapshot rows rather than a real time series, resetting `self.index = 0` replays the beginning of the same machine's rows instead of producing new sensor histories.
+  - Leaving `OSF` without a reset can cause clusters of `OSF` failures at high wear (observed in the 10,080-tick test run on M1: four `OSF` failures in ~8 hours before a `TWF` reset the tool).
