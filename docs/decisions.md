@@ -254,3 +254,26 @@ Date: 2026-12-16 · Part: P1
 - **Limitations (simulated):**
   - Because AI4I 2020 is static snapshot rows rather than a real time series, resetting `self.index = 0` replays the beginning of the same machine's rows instead of producing new sensor histories.
   - Leaving `OSF` without a reset can cause clusters of `OSF` failures at high wear (observed in the 10,080-tick test run on M1: four `OSF` failures in ~8 hours before a `TWF` reset the tool).
+
+---
+
+## D12 — Use SQLite for P1 data persistence
+
+**Decision:** Use SQLite to store machine telemetry received through MQTT.
+
+**Reason:**
+- Built into Python through the `sqlite3` module.
+- Lightweight and requires no separate database server.
+- Stores data persistently in a local database file.
+- Sufficient for the simulated factory and P1 analytics.
+
+**Alternatives considered:** PostgreSQL.
+
+**Why not PostgreSQL for P1:** It requires additional setup and infrastructure that are unnecessary at the current project scale.
+
+**Limitations:**
+- SQLite is less suitable for high-volume concurrent writes.
+- It is not intended for large-scale distributed industrial applications.
+- PostgreSQL would be a more realistic option for a larger production deployment.
+
+**Status:** Accepted for P1.

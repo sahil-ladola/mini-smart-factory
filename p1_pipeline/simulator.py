@@ -4,6 +4,14 @@ from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
 
+import paho.mqtt.client as mqtt
+from paho.mqtt.enums import CallbackAPIVersion
+
+from p1_pipeline.publisher import publish_message
+
+BROKER_HOST = "127.0.0.1"
+BROKER_PORT = 1883
+
 DATA_PATH = Path(__file__).parent / "data" / "ai4i2020.csv" # get data
 
 MACHINES = {"M1": "L", "M2": "M", "M3": "H"} # three machines with different product types
@@ -121,6 +129,12 @@ def main():
     df = pd.read_csv(DATA_PATH)
     random.seed(RANDOM_SEED) # set the random seed for reproducibility
 
+    mqttc = mqtt.Client(CallbackAPIVersion.VERSION2)
+
+    mqttc.connect(BROKER_HOST, BROKER_PORT)
+
+    mqttc.loop_start()
+
     machines = [
         Machine(name, product_type, load_machine_rows(df, product_type))
         for name, product_type in MACHINES.items()
@@ -132,10 +146,14 @@ def main():
     for _ in range(NUM_TICKS):
         for machine in machines:
             message = machine.next_message(sim_time)
+            publish_message(mqttc, message)
             state_counts[machine.name][message["state"]] += 1
-            if message["state"] == "failure":
-                print(message)
+            #if message["state"] == "failure":
+            #    print(message)
         sim_time += TICK
+
+    mqttc.disconnect()
+    mqttc.loop_stop()
 
     print()
     for name, counts in state_counts.items():
