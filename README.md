@@ -19,7 +19,8 @@ a model predicts failures on real compressor data, and an LLM assistant answers 
 - Compressor data in P2 is real operating data (MetroPT-3, UCI).
 
 ## Tech
-Python · MQTT (Mosquitto, paho-mqtt) · SQLite · SQL · Power BI · Power Automate · scikit-learn · PyTorch · FastAPI · Docker · Azure · LangGraph · MCP
+Used so far: Python · MQTT (Mosquitto, paho-mqtt) · Docker · Pandas · Matplotlib
+Planned: SQLite storage · Power BI · Power Automate · scikit-learn · PyTorch · FastAPI · Azure · LangGraph · MCP
 
 ## Author
 Sahil Ladola · [GitHub](https://github.com/sahil-ladola)
